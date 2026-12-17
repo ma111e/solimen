@@ -224,6 +224,21 @@ curl -s -X POST http://127.0.0.1:5011/scrape \
   -d '{"url": "https://example.com", "formats": ["markdown"]}'
 ```
 
+## Claude Code skill
+
+[`skill/`](skill/SKILL.md) is a Claude Code skill that lets Claude read
+JavaScript-rendered pages through solimen during research. Claude reaches for it
+when a normal fetch comes back as an empty shell. It saves the rendered page as
+Markdown and reads it from disk, and if no solimen is running it starts one in
+Docker on `127.0.0.1:5011`. Install it by linking it into your skills directory:
+
+```bash
+ln -s "$PWD/skill" ~/.claude/skills/solimen
+```
+
+The skill needs `python3`, plus `docker` for the auto-start. Set `SOLIMEN_URL` to
+use a solimen that is already running elsewhere.
+
 ## Docker
 
 The image runs the binary under `supervisord` alongside an `Xvfb` virtual
@@ -291,6 +306,7 @@ cmd/solimen/
 pkg/chromium/        Chromium scraper and round-robin pool
 pkg/models/          shared types (trigger definitions)
 docker/              Dockerfiles (dev + release), compose files, supervisor config
+skill/               Claude Code skill and its helper script
 .github/workflows/   release pipeline
 .goreleaser.yaml     build, archive, and image release configuration
 ```
