@@ -184,10 +184,19 @@ Response:
 | Field | Type | Description |
 |-------|------|-------------|
 | `state` | string | `"loaded"` or `"failed"`, from the matched trigger. |
+| `status` | integer | HTTP status of the exported page, after redirects. Omitted when the browser doesn't know it. |
+| `final_url` | string | Address of the page when its DOM was exported, including HTTP, meta refresh and JavaScript redirects. |
 | `html` | string | Present when `html` was requested. |
 | `markdown` | string | Present when `markdown` was requested. |
 | `pdf` | string | Base64-encoded PDF bytes, present when `pdf` was requested. |
 | `pdf_simplified` | string | Base64-encoded PDF bytes, present when `pdf-simplified` was requested. |
+
+Only the triggers decide `state`. A 404 page is still returned with HTTP 200 and
+`"state": "loaded"`, so check `status` to detect error pages.
+
+If a page redirects after it has finished loading, `solimen` can export it before
+the redirect happens. `html`, `status` and `final_url` then all describe that
+first page.
 
 ### `GET /health`
 

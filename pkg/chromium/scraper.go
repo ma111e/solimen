@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -26,10 +27,16 @@ import (
 // ceiling (hundreds of MB per instance).
 const diskCacheBytes = 100 << 20
 
+// maxHeaderBytes leaves room for X-Solimen-Final-Url. Chromium accepts addresses up
+// to 2 MB, and net/http would reject the whole DOM post at its 1 MB default.
+const maxHeaderBytes = 4 << 20
+
 // ScrapeResult contains the raw DOM and completion state from the extension.
 type ScrapeResult struct {
-	HTML  string
-	State string // "loaded" | "failed"
+	HTML     string
+	State    string // "loaded" | "failed"
+	Status   int    // HTTP status of the exported document, 0 when unknown
+	FinalURL string // address of the document when it was exported, "" when unknown
 }
 
 // Scraper is the common interface for ChromiumScraper and ChromiumPool.
@@ -74,8 +81,10 @@ type ChromiumScraper struct {
 }
 
 type scrapeResult struct {
-	html  string
-	state string // "loaded" or "failed"
+	html     string
+	state    string // "loaded" or "failed"
+	status   int    // 0 when unknown
+	finalURL string // "" when unknown
 }
 
 func NewChromiumScraper(extDir string, index int, noSandbox bool) *ChromiumScraper {
@@ -132,7 +141,7 @@ func (s *ChromiumScraper) Start() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", s.wsHandler)
 	mux.HandleFunc("/dom", s.domHandler)
-	s.httpServer = &http.Server{Handler: mux}
+	s.httpServer = &http.Server{Handler: mux, MaxHeaderBytes: maxHeaderBytes}
 	go func() {
 		if err := s.httpServer.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.WithError(err).Error("chromium scraper: HTTP server error")
@@ -287,6 +296,11 @@ func (s *ChromiumScraper) domHandler(w http.ResponseWriter, r *http.Request) {
 		state = "loaded"
 	}
 
+	status := parseStatus(r.Header.Get("X-Solimen-Status"))
+	// The page controls this value (history.pushState), so it is only handed back
+	// to the caller, never fetched or interpreted here.
+	finalURL := r.Header.Get("X-Solimen-Final-Url")
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	if err != nil {
 		http.Error(w, "failed to read body", http.StatusInternalServerError)
@@ -306,10 +320,21 @@ func (s *ChromiumScraper) domHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	select {
-	case ch <- scrapeResult{html: string(body), state: state}:
+	case ch <- scrapeResult{html: string(body), state: state, status: status, finalURL: finalURL}:
 	default:
 		log.WithField("requestId", requestId).Warn("chromium scraper: result channel full, dropping DOM")
 	}
+}
+
+// parseStatus reads the document status reported by the extension. Anything other
+// than a three-digit HTTP status counts as unknown and yields 0. The upper bound is
+// 999 rather than 599 because some sites answer with non-standard codes.
+func parseStatus(value string) int {
+	status, err := strconv.Atoi(value)
+	if err != nil || status < 100 || status > 999 {
+		return 0
+	}
+	return status
 }
 
 // pingLoop sends periodic pings to keep the WebSocket connection alive and
@@ -339,7 +364,7 @@ func (s *ChromiumScraper) pingLoop() {
 }
 
 // Scrape opens a new browser tab for the given URL, waits for the extension
-// to extract and POST the DOM, and returns the raw HTML and state.
+// to extract and POST the DOM, and returns it with its state, status and address.
 // The caller's ctx deadline is honoured alongside the internal 30-second timeout.
 // Concurrent calls for the same URL are deduplicated: only one tab is opened
 // and all callers share the result.
@@ -405,7 +430,12 @@ func (s *ChromiumScraper) scrape(ctx context.Context, rawURL string, triggers mo
 			"requestId": requestId,
 			"state":     result.state,
 		}).Info("chromium scraper: DOM received")
-		return ScrapeResult{HTML: result.html, State: result.state}, nil
+		return ScrapeResult{
+			HTML:     result.html,
+			State:    result.state,
+			Status:   result.status,
+			FinalURL: result.finalURL,
+		}, nil
 	case <-time.After(30 * time.Second):
 		return ScrapeResult{}, fmt.Errorf("chromium scraper: timed out waiting for DOM from %s", rawURL)
 	case <-ctx.Done():

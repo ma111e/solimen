@@ -28,8 +28,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (exported) return;
     exported = true;
     console.log(`[solimen] exporting DOM, state=${state}, requestId=${requestId}`);
+    // Read in the same task as the HTML, so all three describe the same document.
+    // responseStatus is that of the final response after redirects, 0 if unknown.
+    const status = performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0;
+    const finalUrl = location.href;
     chrome.runtime.sendMessage(
-      { type: 'dom-ready', requestId, state, html: document.documentElement.outerHTML },
+      { type: 'dom-ready', requestId, state, status, finalUrl, html: document.documentElement.outerHTML },
       response => {
         if (chrome.runtime.lastError) {
           console.warn('[solimen] sendMessage error:', chrome.runtime.lastError.message);

@@ -37,6 +37,8 @@ type scrapeRequest struct {
 
 type scrapeResponse struct {
 	State         string `json:"state"`
+	Status        int    `json:"status,omitempty"`    // HTTP status of the page, omitted when unknown
+	FinalURL      string `json:"final_url,omitempty"` // address of the page when it was exported
 	HTML          string `json:"html,omitempty"`
 	Markdown      string `json:"markdown,omitempty"`
 	PDF           string `json:"pdf,omitempty"`            // base64-encoded PDF bytes
@@ -84,7 +86,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := scrapeResponse{State: result.State}
+	resp := scrapeResponse{State: result.State, Status: result.Status, FinalURL: result.FinalURL}
 
 	if formatSet["html"] {
 		resp.HTML = result.HTML

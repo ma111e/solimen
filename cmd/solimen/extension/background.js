@@ -170,7 +170,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type !== 'dom-ready') return;
 
-  const { requestId, state, html } = message;
+  const { requestId, state, status, finalUrl, html } = message;
   const tabId = sender.tab?.id;
   console.log(`[solimen:bg] dom-ready from tab ${tabId} (${requestId}), state=${state}`);
 
@@ -180,6 +180,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       'Content-Type':       'text/html',
       'X-Solimen-Request-Id':  requestId,
       'X-Solimen-State':       state,
+      'X-Solimen-Status':      status,
+      'X-Solimen-Final-Url':   finalUrl,
     },
     body: html,
   })
